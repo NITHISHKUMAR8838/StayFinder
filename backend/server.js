@@ -28,7 +28,6 @@ app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 // HELPER FUNCTIONS
 // ==============================
 
-// Convert optional values into numbers
 function optionalNumber(value) {
     if (value === undefined || value === null || value === "") {
         return null;
@@ -38,10 +37,8 @@ function optionalNumber(value) {
     return Number.isFinite(number) ? number : NaN;
 }
 
-// Delete an image stored in our uploads folder
 function deleteHotelImage(image) {
     if (!image || typeof image !== "string") return;
-
     if (!image.startsWith("/uploads/")) return;
 
     const filename = path.basename(image);
@@ -52,7 +49,6 @@ function deleteHotelImage(image) {
     }
 }
 
-// Validate hotel information
 function validateHotel({ title, description, latitude, longitude, price }) {
     if (!title || !String(title).trim()) {
         return "Hotel title is required";
@@ -114,8 +110,13 @@ app.get("/api/db-test", async (req, res) => {
             message: "PostgreSQL Connected Successfully!",
             time: result.rows[0].now
         });
+
     } catch (error) {
-        console.error("Database Error:", error.message);
+        console.error("Database Error Details:", {
+            name: error.name,
+            message: error.message,
+            code: error.code
+        });
 
         res.status(500).json({
             message: "Database Connection Failed"
@@ -201,7 +202,6 @@ app.get("/api/hotels", async (req, res) => {
             ? `WHERE ${conditions.join(" AND ")}`
             : "";
 
-        // Get total matching hotels
         const countResult = await pool.query(
             `SELECT COUNT(*) FROM hotels ${whereClause}`,
             values
@@ -209,7 +209,6 @@ app.get("/api/hotels", async (req, res) => {
 
         const totalHotels = Number(countResult.rows[0].count);
 
-        // Get hotels for current page
         const dataValues = [...values, pageLimit, pageOffset];
 
         const result = await pool.query(
@@ -243,7 +242,6 @@ app.get("/api/hotels", async (req, res) => {
 
 // ==============================
 // POST - ADD NEW HOTEL
-// SUPPORTS IMAGE UPLOAD
 // ==============================
 
 app.post("/api/hotels", upload.single("image"), async (req, res) => {
@@ -402,7 +400,6 @@ app.put("/api/hotels/:id", upload.single("image"), async (req, res) => {
             ]
         );
 
-        // Remove old uploaded image if a new one replaced it
         if (req.file && existingHotel.image !== image) {
             deleteHotelImage(existingHotel.image);
         }
@@ -450,7 +447,6 @@ app.delete("/api/hotels/:id", async (req, res) => {
             });
         }
 
-        // Delete associated uploaded image
         deleteHotelImage(result.rows[0].image);
 
         res.status(200).json({
@@ -498,5 +494,6 @@ app.use((error, req, res, next) => {
 app.listen(PORT, "0.0.0.0", () => {
     console.log(`Hotel API running on port ${PORT}`);
 });
-const PORT = process.env.PORT || 5001;
-
+app.listen(PORT, "0.0.0.0", () => {
+    console.log(`Hotel API running on port ${PORT}`);
+});
