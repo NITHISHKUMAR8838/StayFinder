@@ -1,9 +1,13 @@
-
 import { useEffect, useState } from "react";
 import "./App.css";
 
-const API_URL = "http://localhost:5001/api/hotels";
-const SERVER_URL = "http://localhost:5001";
+// LIVE BACKEND URL
+const SERVER_URL =
+  import.meta.env.VITE_API_URL ||
+  "https://stayfinder-4q2v.onrender.com";
+
+const API_URL = `${SERVER_URL}/api/hotels`;
+
 const HOTELS_PER_PAGE = 5;
 
 const DEFAULT_IMAGE =
@@ -59,7 +63,8 @@ function App() {
       const data = await response.json();
       setHotels(data.hotels || []);
     } catch (error) {
-      alert("Unable to connect to backend. Please start your server.");
+      console.error("Backend connection error:", error);
+      alert("Unable to connect to backend. Please try again.");
     } finally {
       setLoading(false);
     }
