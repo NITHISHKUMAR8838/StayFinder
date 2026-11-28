@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import "./App.css";
 
 // BACKEND URL
-const SERVER_URL =
+const SERVER_URL = (
   import.meta.env.VITE_API_URL ||
-  "https://stayfinder-4q2v.onrender.com";
+  "https://stayfinder-4q2v.onrender.com"
+).replace(/\/+$/, "");
 
 const API_URL = `${SERVER_URL}/api/hotels`;
 
@@ -12,6 +13,33 @@ const HOTELS_PER_PAGE = 5;
 
 const DEFAULT_IMAGE =
   "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1200&q=80";
+
+// SAFE API RESPONSE HANDLER
+async function readApiResponse(response) {
+  const responseText = await response.text();
+
+  let data;
+
+  try {
+    data = responseText ? JSON.parse(responseText) : {};
+  } catch {
+    console.error("Non-JSON backend response:", responseText);
+
+    throw new Error(
+      `Backend returned HTML or invalid JSON. HTTP Status: ${response.status}. Check the API URL and backend logs.`
+    );
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      data.message ||
+      data.error ||
+      `Request failed. HTTP Status: ${response.status}`
+    );
+  }
+
+  return data;
+}
 
 function App() {
   const [hotels, setHotels] = useState([]);
@@ -45,23 +73,26 @@ function App() {
   const getImageUrl = (image) => {
     if (!image) return DEFAULT_IMAGE;
 
+    if (
+      image.startsWith("http://") ||
+      image.startsWith("https://") ||
+      image.startsWith("data:")
+    ) {
+      return image;
+    }
+
     if (image.startsWith("/uploads/")) {
       return `${SERVER_URL}${image}`;
     }
 
-    return image;
+    return `${SERVER_URL}/${image.replace(/^\/+/, "")}`;
   };
 
   // FETCH HOTELS
   const fetchHotels = async () => {
     try {
       const response = await fetch(API_URL);
-
-      if (!response.ok) {
-        throw new Error("Unable to fetch hotels");
-      }
-
-      const data = await response.json();
+      const data = await readApiResponse(response);
 
       const hotelList = Array.isArray(data)
         ? data
@@ -71,10 +102,10 @@ function App() {
 
       setHotels(hotelList);
     } catch (error) {
-      console.error("Backend connection error:", error);
+      console.error("Fetch hotels error:", error);
 
       alert(
-        "Unable to connect to backend. Please try again."
+        `Unable to load hotels.\n${error.message}`
       );
     } finally {
       setLoading(false);
@@ -139,6 +170,11 @@ function App() {
 
     setSelectedFile(file);
     setImagePreview(previewUrl);
+
+    setForm((previous) => ({
+      ...previous,
+      image: "",
+    }));
   };
 
   // RESET IMAGE
@@ -155,6 +191,7 @@ function App() {
   const openAddForm = () => {
     resetImageSelection();
 
+    setSelectedHotel(null);
     setEditId(null);
     setForm({ ...emptyForm });
     setShowForm(true);
@@ -185,8 +222,9 @@ function App() {
 
   // CLOSE FORM
   const closeForm = () => {
-    setShowForm(false);
+    if (saving) return;
 
+    setShowForm(false);
     resetImageSelection();
 
     setForm({ ...emptyForm });
@@ -219,9 +257,7 @@ function App() {
       latitude < -90 ||
       latitude > 90
     ) {
-      alert(
-        "Please enter a valid latitude between -90 and 90."
-      );
+      alert("Please enter a valid latitude between -90 and 90.");
       return;
     }
 
@@ -231,9 +267,7 @@ function App() {
       longitude < -180 ||
       longitude > 180
     ) {
-      alert(
-        "Please enter a valid longitude between -180 and 180."
-      );
+      alert("Please enter a valid longitude between -180 and 180.");
       return;
     }
 
@@ -246,14 +280,15 @@ function App() {
       return;
     }
 
-    // CREATE FORM DATA
+    if (!selectedFile && !form.image.trim()) {
+      alert("Please provide a hotel image URL or upload an image.");
+      return;
+    }
+
     const formData = new FormData();
 
     formData.append("title", form.title.trim());
-    formData.append(
-      "description",
-      form.description.trim()
-    );
+    formData.append("description", form.description.trim());
     formData.append("latitude", String(latitude));
     formData.append("longitude", String(longitude));
     formData.append("price", String(price));
@@ -272,18 +307,22 @@ function App() {
     try {
       setSaving(true);
 
+      console.log("Sending hotel request:", {
+        url,
+        method: editId ? "PUT" : "POST",
+        hasImageFile: Boolean(selectedFile),
+      });
+
       const response = await fetch(url, {
         method: editId ? "PUT" : "POST",
         body: formData,
       });
 
-      const data = await response.json();
+      console.log("Hotel response status:", response.status);
 
-      if (!response.ok) {
-        throw new Error(
-          data.message || "Unable to save hotel."
-        );
-      }
+      const data = await readApiResponse(response);
+
+      console.log("Hotel response data:", data);
 
       alert(
         editId
@@ -291,7 +330,11 @@ function App() {
           : "Hotel added successfully!"
       );
 
-      closeForm();
+      setShowForm(false);
+      setSelectedFile(null);
+      setImagePreview("");
+      setForm({ ...emptyForm });
+      setEditId(null);
       setCurrentPage(1);
 
       await fetchHotels();
@@ -299,7 +342,7 @@ function App() {
       console.error("Save hotel error:", error);
 
       alert(
-        error.message || "Something went wrong."
+        `Unable to save hotel.\n${error.message}`
       );
     } finally {
       setSaving(false);
@@ -324,13 +367,7 @@ function App() {
         }
       );
 
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data.message || "Unable to delete hotel."
-        );
-      }
+      await readApiResponse(response);
 
       alert("Hotel deleted successfully!");
 
@@ -338,6 +375,7 @@ function App() {
 
       await fetchHotels();
     } catch (error) {
+      console.error("Delete hotel error:", error);
       alert(error.message);
     }
   };
@@ -393,11 +431,9 @@ function App() {
       Math.max(previous - 1, 1)
     );
 
-    document
-      .getElementById("hotels")
-      ?.scrollIntoView({
-        behavior: "smooth",
-      });
+    document.getElementById("hotels")?.scrollIntoView({
+      behavior: "smooth",
+    });
   };
 
   // NEXT PAGE
@@ -406,22 +442,18 @@ function App() {
       Math.min(previous + 1, totalPages)
     );
 
-    document
-      .getElementById("hotels")
-      ?.scrollIntoView({
-        behavior: "smooth",
-      });
+    document.getElementById("hotels")?.scrollIntoView({
+      behavior: "smooth",
+    });
   };
 
   // SELECT PAGE
   const handlePageChange = (page) => {
     setCurrentPage(page);
 
-    document
-      .getElementById("hotels")
-      ?.scrollIntoView({
-        behavior: "smooth",
-      });
+    document.getElementById("hotels")?.scrollIntoView({
+      behavior: "smooth",
+    });
   };
 
   // CLEAR FILTERS
@@ -458,13 +490,8 @@ function App() {
   const handleGetDirections = () => {
     if (!selectedHotel) return;
 
-    const latitude = Number(
-      selectedHotel.latitude
-    );
-
-    const longitude = Number(
-      selectedHotel.longitude
-    );
+    const latitude = Number(selectedHotel.latitude);
+    const longitude = Number(selectedHotel.longitude);
 
     if (
       !Number.isFinite(latitude) ||
@@ -474,9 +501,7 @@ function App() {
       longitude < -180 ||
       longitude > 180
     ) {
-      alert(
-        "This hotel does not have a valid location."
-      );
+      alert("This hotel does not have a valid location.");
       return;
     }
 
@@ -502,19 +527,15 @@ function App() {
         </div>
 
         <div className="nav-links">
-          <button
-            onClick={() => setSelectedHotel(null)}
-          >
+          <button onClick={() => setSelectedHotel(null)}>
             Home
           </button>
 
           <button
             onClick={() =>
-              document
-                .getElementById("hotels")
-                ?.scrollIntoView({
-                  behavior: "smooth",
-                })
+              document.getElementById("hotels")?.scrollIntoView({
+                behavior: "smooth",
+              })
             }
           >
             Explore
@@ -549,11 +570,9 @@ function App() {
           <button
             className="hero-btn"
             onClick={() =>
-              document
-                .getElementById("hotels")
-                ?.scrollIntoView({
-                  behavior: "smooth",
-                })
+              document.getElementById("hotels")?.scrollIntoView({
+                behavior: "smooth",
+              })
             }
           >
             Explore Hotels →
@@ -570,9 +589,7 @@ function App() {
             type="text"
             placeholder="Search hotels by name..."
             value={search}
-            onChange={(e) =>
-              setSearch(e.target.value)
-            }
+            onChange={(e) => setSearch(e.target.value)}
           />
         </div>
 
@@ -582,9 +599,7 @@ function App() {
             min="0"
             placeholder="Min ₹"
             value={minPrice}
-            onChange={(e) =>
-              setMinPrice(e.target.value)
-            }
+            onChange={(e) => setMinPrice(e.target.value)}
           />
 
           <input
@@ -592,9 +607,7 @@ function App() {
             min="0"
             placeholder="Max ₹"
             value={maxPrice}
-            onChange={(e) =>
-              setMaxPrice(e.target.value)
-            }
+            onChange={(e) => setMaxPrice(e.target.value)}
           />
         </div>
 
@@ -635,8 +648,7 @@ function App() {
             <h3>No hotels found</h3>
 
             <p>
-              Try another search or change your
-              price range.
+              Try another search or change your price range.
             </p>
 
             <button
@@ -656,9 +668,7 @@ function App() {
                 >
                   <div
                     className="card-image-wrapper"
-                    onClick={() =>
-                      setSelectedHotel(hotel)
-                    }
+                    onClick={() => setSelectedHotel(hotel)}
                     role="button"
                     tabIndex={0}
                     onKeyDown={(e) => {
@@ -677,8 +687,8 @@ function App() {
                       src={getImageUrl(hotel.image)}
                       alt={hotel.title || "Hotel"}
                       onError={(e) => {
-                        e.currentTarget.src =
-                          DEFAULT_IMAGE;
+                        e.currentTarget.onerror = null;
+                        e.currentTarget.src = DEFAULT_IMAGE;
                       }}
                     />
 
@@ -697,27 +707,21 @@ function App() {
                     <div className="card-actions">
                       <button
                         className="view-btn"
-                        onClick={() =>
-                          setSelectedHotel(hotel)
-                        }
+                        onClick={() => setSelectedHotel(hotel)}
                       >
                         View Details
                       </button>
 
                       <button
                         className="edit-btn"
-                        onClick={() =>
-                          openEditForm(hotel)
-                        }
+                        onClick={() => openEditForm(hotel)}
                       >
                         Edit
                       </button>
 
                       <button
                         className="delete-btn"
-                        onClick={() =>
-                          handleDelete(hotel.id)
-                        }
+                        onClick={() => handleDelete(hotel.id)}
                       >
                         Delete
                       </button>
@@ -746,13 +750,9 @@ function App() {
                     <button
                       key={page}
                       className={`page-number ${
-                        currentPage === page
-                          ? "active"
-                          : ""
+                        currentPage === page ? "active" : ""
                       }`}
-                      onClick={() =>
-                        handlePageChange(page)
-                      }
+                      onClick={() => handlePageChange(page)}
                     >
                       {page}
                     </button>
@@ -762,9 +762,7 @@ function App() {
                 <button
                   className="pagination-btn"
                   onClick={handleNextPage}
-                  disabled={
-                    currentPage === totalPages
-                  }
+                  disabled={currentPage === totalPages}
                 >
                   Next →
                 </button>
@@ -802,16 +800,14 @@ function App() {
               src={getImageUrl(selectedHotel.image)}
               alt={selectedHotel.title || "Hotel"}
               onError={(e) => {
-                e.currentTarget.src =
-                  DEFAULT_IMAGE;
+                e.currentTarget.onerror = null;
+                e.currentTarget.src = DEFAULT_IMAGE;
               }}
             />
 
             <h2>{selectedHotel.title}</h2>
 
-            <h3>
-              ₹{selectedHotel.price} / night
-            </h3>
+            <h3>₹{selectedHotel.price} / night</h3>
 
             <p>{selectedHotel.description}</p>
 
@@ -871,9 +867,7 @@ function App() {
             </span>
 
             <h2>
-              {editId
-                ? "Edit Hotel"
-                : "Add New Hotel"}
+              {editId ? "Edit Hotel" : "Add New Hotel"}
             </h2>
 
             <p className="form-subtitle">
@@ -901,7 +895,6 @@ function App() {
                 required
               />
 
-              {/* HOTEL IMAGE URL */}
               <label>Hotel Image URL</label>
 
               <input
@@ -913,11 +906,9 @@ function App() {
               />
 
               <p className="form-subtitle">
-                Paste a direct image URL. You can also
-                upload an image below.
+                Paste a direct image URL. You can also upload an image below.
               </p>
 
-              {/* IMAGE UPLOAD */}
               <label>Or Upload Hotel Image</label>
 
               <input
@@ -926,7 +917,6 @@ function App() {
                 onChange={handleImageChange}
               />
 
-              {/* IMAGE PREVIEW */}
               {(imagePreview || form.image) && (
                 <div className="image-preview-container">
                   <p>Image Preview</p>
@@ -940,8 +930,8 @@ function App() {
                     alt="Hotel preview"
                     className="image-preview"
                     onError={(e) => {
-                      e.currentTarget.src =
-                        DEFAULT_IMAGE;
+                      e.currentTarget.onerror = null;
+                      e.currentTarget.src = DEFAULT_IMAGE;
                     }}
                   />
                 </div>
@@ -950,7 +940,7 @@ function App() {
               <p className="form-subtitle">
                 Upload image maximum size: 5 MB.
                 {editId &&
-                  " Leave the image fields empty to keep the existing image."}
+                  " Leave the image fields unchanged to keep the existing image."}
               </p>
 
               <div className="form-row">
@@ -1027,8 +1017,7 @@ function App() {
         <h3>StayFinder</h3>
 
         <p>
-          Find your perfect stay. Make every
-          journey memorable.
+          Find your perfect stay. Make every journey memorable.
         </p>
 
         <span>
