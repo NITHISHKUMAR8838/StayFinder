@@ -1,60 +1,32 @@
 const express = require("express");
-const router = express.Router();
-const pool = require("./config/db");
-const upload = require("./config/upload");
+const cors = require("cors");
+const path = require("path");
+require("dotenv").config();
 
-// GET ALL HOTELS - Search and Price Filter (No Pagination)
-router.get("/", async (req, res) => {
-  try {
-    const {
-      search = "",
-      minPrice,
-      maxPrice
-    } = req.query;
+const app = express();
 
-    let conditions = [];
-    let values = [];
+// Middleware
+app.use(cors());
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 
-    if (search) {
-      values.push(`%${search}%`);
-      conditions.push(`title ILIKE $${values.length}`);
-    }
+// Static image folder
+app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
-    if (minPrice !== undefined && minPrice !== "") {
-      values.push(Number(minPrice));
-      conditions.push(`price >= $${values.length}`);
-    }
+// Import hotel routes
+const hotelRoutes = require("./hotelRoutes");
 
-    if (maxPrice !== undefined && maxPrice !== "") {
-      values.push(Number(maxPrice));
-      conditions.push(`price <= $${values.length}`);
-    }
+// Register routes
+app.use("/api/hotels", hotelRoutes);
 
-    const where = conditions.length
-      ? `WHERE ${conditions.join(" AND ")}`
-      : "";
-
-    const result = await pool.query(
-      `SELECT * FROM hotels
-       ${where}
-       ORDER BY id DESC`,
-      values
-    );
-
-    res.json({
-      message: "Hotels fetched successfully",
-      total: result.rows.length,
-      hotels: result.rows
-    });
-
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({
-      message: "Failed to fetch hotels"
-    });
-  }
+// Home route
+app.get("/", (req, res) => {
+  res.send("StayFinder Hotel API Running Successfully");
 });
 
-// Keep your existing POST, PUT and DELETE APIs below
+// Server
+const PORT = process.env.PORT || 5000;
 
-module.exports = router;
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`Hotel API running on port ${PORT}`);
+});
