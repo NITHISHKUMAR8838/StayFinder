@@ -1,20 +1,50 @@
-{
-  "name": "backend",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "commonjs",
-  "dependencies": {
-    "cors": "^2.8.6",
-    "dotenv": "^18.0.10",
-    "express": "^5.3.0",
-    "multer": "^2.5.0",
-    "pg": "^8.23.1"
+router.get("/", async (req, res) => {
+  try {
+    const {
+      search = "",
+      minPrice,
+      maxPrice
+    } = req.query;
+
+    let conditions = [];
+    let values = [];
+
+    if (search) {
+      values.push(`%${search}%`);
+      conditions.push(`title ILIKE $${values.length}`);
+    }
+
+    if (minPrice !== undefined && minPrice !== "") {
+      values.push(Number(minPrice));
+      conditions.push(`price >= $${values.length}`);
+    }
+
+    if (maxPrice !== undefined && maxPrice !== "") {
+      values.push(Number(maxPrice));
+      conditions.push(`price <= $${values.length}`);
+    }
+
+    const where = conditions.length
+      ? `WHERE ${conditions.join(" AND ")}`
+      : "";
+
+    const result = await pool.query(
+      `SELECT * FROM hotels
+       ${where}
+       ORDER BY id DESC`,
+      values
+    );
+
+    res.json({
+      message: "Hotels fetched successfully",
+      hotels: result.rows,
+      total: result.rows.length
+    });
+
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({
+      message: "Failed to fetch hotels"
+    });
   }
-}
+});

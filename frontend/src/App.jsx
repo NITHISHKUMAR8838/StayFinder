@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import "./App.css";
 
-// LIVE BACKEND URL
+// BACKEND URL
 const SERVER_URL =
   import.meta.env.VITE_API_URL ||
   "https://stayfinder-4q2v.onrender.com";
@@ -11,7 +11,7 @@ const API_URL = `${SERVER_URL}/api/hotels`;
 const HOTELS_PER_PAGE = 5;
 
 const DEFAULT_IMAGE =
-  "https://images.unsplash.com/photo-1566073771259-6a8506099945";
+  "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1200&q=80";
 
 function App() {
   const [hotels, setHotels] = useState([]);
@@ -22,6 +22,7 @@ function App() {
   const [showForm, setShowForm] = useState(false);
   const [selectedHotel, setSelectedHotel] = useState(null);
   const [editId, setEditId] = useState(null);
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
@@ -61,28 +62,58 @@ function App() {
       }
 
       const data = await response.json();
-      setHotels(data.hotels || []);
+
+      const hotelList = Array.isArray(data)
+        ? data
+        : Array.isArray(data.hotels)
+        ? data.hotels
+        : [];
+
+      setHotels(hotelList);
     } catch (error) {
       console.error("Backend connection error:", error);
-      alert("Unable to connect to backend. Please try again.");
+
+      alert(
+        "Unable to connect to backend. Please try again."
+      );
     } finally {
       setLoading(false);
     }
   };
 
+  // LOAD HOTELS
   useEffect(() => {
     fetchHotels();
   }, []);
 
   // FORM INPUT
   const handleChange = (e) => {
+    const { name, value } = e.target;
+
     setForm((previous) => ({
       ...previous,
-      [e.target.name]: e.target.value,
+      [name]: value,
     }));
   };
 
-  // IMAGE SELECTION
+  // IMAGE URL INPUT
+  const handleImageUrlChange = (e) => {
+    const imageUrl = e.target.value;
+
+    if (imagePreview.startsWith("blob:")) {
+      URL.revokeObjectURL(imagePreview);
+    }
+
+    setSelectedFile(null);
+    setImagePreview(imageUrl);
+
+    setForm((previous) => ({
+      ...previous,
+      image: imageUrl,
+    }));
+  };
+
+  // IMAGE UPLOAD
   const handleImageChange = (e) => {
     const file = e.target.files?.[0];
 
@@ -100,11 +131,17 @@ function App() {
       return;
     }
 
+    if (imagePreview.startsWith("blob:")) {
+      URL.revokeObjectURL(imagePreview);
+    }
+
+    const previewUrl = URL.createObjectURL(file);
+
     setSelectedFile(file);
-    setImagePreview(URL.createObjectURL(file));
+    setImagePreview(previewUrl);
   };
 
-  // RESET IMAGE SELECTION
+  // RESET IMAGE
   const resetImageSelection = () => {
     if (imagePreview.startsWith("blob:")) {
       URL.revokeObjectURL(imagePreview);
@@ -117,8 +154,9 @@ function App() {
   // ADD HOTEL
   const openAddForm = () => {
     resetImageSelection();
+
     setEditId(null);
-    setForm(emptyForm);
+    setForm({ ...emptyForm });
     setShowForm(true);
   };
 
@@ -138,66 +176,98 @@ function App() {
       price: hotel.price ?? "",
     });
 
-    setImagePreview(hotel.image ? getImageUrl(hotel.image) : "");
+    setImagePreview(
+      hotel.image ? getImageUrl(hotel.image) : ""
+    );
+
     setShowForm(true);
   };
 
   // CLOSE FORM
   const closeForm = () => {
     setShowForm(false);
+
     resetImageSelection();
-    setForm(emptyForm);
+
+    setForm({ ...emptyForm });
     setEditId(null);
   };
 
-  // SAVE HOTEL WITH IMAGE UPLOAD
+  // SAVE HOTEL
   const handleSubmit = async (e) => {
     e.preventDefault();
 
     if (saving) return;
+
+    if (!form.title.trim()) {
+      alert("Please enter the hotel name.");
+      return;
+    }
+
+    if (!form.description.trim()) {
+      alert("Please enter the hotel description.");
+      return;
+    }
 
     const latitude = Number(form.latitude);
     const longitude = Number(form.longitude);
     const price = Number(form.price);
 
     if (
+      form.latitude === "" ||
       !Number.isFinite(latitude) ||
       latitude < -90 ||
       latitude > 90
     ) {
-      alert("Please enter a valid latitude between -90 and 90.");
+      alert(
+        "Please enter a valid latitude between -90 and 90."
+      );
       return;
     }
 
     if (
+      form.longitude === "" ||
       !Number.isFinite(longitude) ||
       longitude < -180 ||
       longitude > 180
     ) {
-      alert("Please enter a valid longitude between -180 and 180.");
+      alert(
+        "Please enter a valid longitude between -180 and 180."
+      );
       return;
     }
 
-    if (!Number.isFinite(price) || price < 0) {
+    if (
+      form.price === "" ||
+      !Number.isFinite(price) ||
+      price < 0
+    ) {
       alert("Please enter a valid hotel price.");
       return;
     }
 
+    // CREATE FORM DATA
     const formData = new FormData();
 
     formData.append("title", form.title.trim());
-    formData.append("description", form.description.trim());
+    formData.append(
+      "description",
+      form.description.trim()
+    );
     formData.append("latitude", String(latitude));
     formData.append("longitude", String(longitude));
     formData.append("price", String(price));
 
+    // IMAGE FILE OR IMAGE URL
     if (selectedFile) {
       formData.append("image", selectedFile);
     } else {
-      formData.append("image", form.image || "");
+      formData.append("image", form.image.trim());
     }
 
-    const url = editId ? `${API_URL}/${editId}` : API_URL;
+    const url = editId
+      ? `${API_URL}/${editId}`
+      : API_URL;
 
     try {
       setSaving(true);
@@ -210,7 +280,9 @@ function App() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || "Unable to save hotel.");
+        throw new Error(
+          data.message || "Unable to save hotel."
+        );
       }
 
       alert(
@@ -224,7 +296,11 @@ function App() {
 
       await fetchHotels();
     } catch (error) {
-      alert(error.message);
+      console.error("Save hotel error:", error);
+
+      alert(
+        error.message || "Something went wrong."
+      );
     } finally {
       setSaving(false);
     }
@@ -232,24 +308,34 @@ function App() {
 
   // DELETE HOTEL
   const handleDelete = async (id) => {
-    if (!window.confirm("Are you sure you want to delete this hotel?")) {
+    if (
+      !window.confirm(
+        "Are you sure you want to delete this hotel?"
+      )
+    ) {
       return;
     }
 
     try {
-      const response = await fetch(`${API_URL}/${id}`, {
-        method: "DELETE",
-      });
+      const response = await fetch(
+        `${API_URL}/${id}`,
+        {
+          method: "DELETE",
+        }
+      );
 
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || "Unable to delete hotel.");
+        throw new Error(
+          data.message || "Unable to delete hotel."
+        );
       }
 
       alert("Hotel deleted successfully!");
 
       setSelectedHotel(null);
+
       await fetchHotels();
     } catch (error) {
       alert(error.message);
@@ -258,51 +344,84 @@ function App() {
 
   // SEARCH AND PRICE FILTER
   const filteredHotels = hotels.filter((hotel) => {
-    const hotelName = (hotel.title || "").toLowerCase();
+    const hotelName = (
+      hotel.title || ""
+    ).toLowerCase();
+
     const searchText = search.trim().toLowerCase();
     const price = Number(hotel.price);
 
-    const matchesSearch = hotelName.includes(searchText);
-    const matchesMinPrice =
-      minPrice === "" || price >= Number(minPrice);
-    const matchesMaxPrice =
-      maxPrice === "" || price <= Number(maxPrice);
+    const matchesSearch =
+      hotelName.includes(searchText);
 
-    return matchesSearch && matchesMinPrice && matchesMaxPrice;
+    const matchesMinPrice =
+      minPrice === "" ||
+      price >= Number(minPrice);
+
+    const matchesMaxPrice =
+      maxPrice === "" ||
+      price <= Number(maxPrice);
+
+    return (
+      matchesSearch &&
+      matchesMinPrice &&
+      matchesMaxPrice
+    );
   });
 
   // PAGINATION
   const totalHotels = filteredHotels.length;
-  const totalPages = Math.ceil(totalHotels / HOTELS_PER_PAGE);
-  const startIndex = (currentPage - 1) * HOTELS_PER_PAGE;
-  const endIndex = startIndex + HOTELS_PER_PAGE;
 
-  const currentHotels = filteredHotels.slice(startIndex, endIndex);
+  const totalPages = Math.ceil(
+    totalHotels / HOTELS_PER_PAGE
+  );
 
+  const startIndex =
+    (currentPage - 1) * HOTELS_PER_PAGE;
+
+  const endIndex =
+    startIndex + HOTELS_PER_PAGE;
+
+  const currentHotels = filteredHotels.slice(
+    startIndex,
+    endIndex
+  );
+
+  // PREVIOUS PAGE
   const handlePreviousPage = () => {
-    setCurrentPage((previous) => Math.max(previous - 1, 1));
+    setCurrentPage((previous) =>
+      Math.max(previous - 1, 1)
+    );
 
-    document.getElementById("hotels")?.scrollIntoView({
-      behavior: "smooth",
-    });
+    document
+      .getElementById("hotels")
+      ?.scrollIntoView({
+        behavior: "smooth",
+      });
   };
 
+  // NEXT PAGE
   const handleNextPage = () => {
     setCurrentPage((previous) =>
       Math.min(previous + 1, totalPages)
     );
 
-    document.getElementById("hotels")?.scrollIntoView({
-      behavior: "smooth",
-    });
+    document
+      .getElementById("hotels")
+      ?.scrollIntoView({
+        behavior: "smooth",
+      });
   };
 
+  // SELECT PAGE
   const handlePageChange = (page) => {
     setCurrentPage(page);
 
-    document.getElementById("hotels")?.scrollIntoView({
-      behavior: "smooth",
-    });
+    document
+      .getElementById("hotels")
+      ?.scrollIntoView({
+        behavior: "smooth",
+      });
   };
 
   // CLEAR FILTERS
@@ -313,26 +432,39 @@ function App() {
     setCurrentPage(1);
   };
 
+  // RESET PAGE WHEN FILTERS CHANGE
   useEffect(() => {
     setCurrentPage(1);
   }, [search, minPrice, maxPrice]);
 
+  // KEEP PAGE VALID
   useEffect(() => {
-    if (totalPages > 0 && currentPage > totalPages) {
+    if (
+      totalPages > 0 &&
+      currentPage > totalPages
+    ) {
       setCurrentPage(totalPages);
     }
 
-    if (totalPages === 0 && currentPage !== 1) {
+    if (
+      totalPages === 0 &&
+      currentPage !== 1
+    ) {
       setCurrentPage(1);
     }
   }, [totalPages, currentPage]);
 
-  // GET DIRECTIONS
+  // GOOGLE MAPS DIRECTIONS
   const handleGetDirections = () => {
     if (!selectedHotel) return;
 
-    const latitude = Number(selectedHotel.latitude);
-    const longitude = Number(selectedHotel.longitude);
+    const latitude = Number(
+      selectedHotel.latitude
+    );
+
+    const longitude = Number(
+      selectedHotel.longitude
+    );
 
     if (
       !Number.isFinite(latitude) ||
@@ -342,7 +474,9 @@ function App() {
       longitude < -180 ||
       longitude > 180
     ) {
-      alert("This hotel does not have a valid location.");
+      alert(
+        "This hotel does not have a valid location."
+      );
       return;
     }
 
@@ -351,12 +485,15 @@ function App() {
       `&destination=${latitude},${longitude}` +
       `&travelmode=driving`;
 
-    window.open(mapUrl, "_blank", "noopener,noreferrer");
+    window.open(
+      mapUrl,
+      "_blank",
+      "noopener,noreferrer"
+    );
   };
 
   return (
     <div className="stayfinder">
-
       {/* NAVBAR */}
       <nav className="navbar">
         <div className="brand">
@@ -365,22 +502,29 @@ function App() {
         </div>
 
         <div className="nav-links">
-          <button onClick={() => setSelectedHotel(null)}>
+          <button
+            onClick={() => setSelectedHotel(null)}
+          >
             Home
           </button>
 
           <button
             onClick={() =>
-              document.getElementById("hotels")?.scrollIntoView({
-                behavior: "smooth",
-              })
+              document
+                .getElementById("hotels")
+                ?.scrollIntoView({
+                  behavior: "smooth",
+                })
             }
           >
             Explore
           </button>
         </div>
 
-        <button className="add-hotel-btn" onClick={openAddForm}>
+        <button
+          className="add-hotel-btn"
+          onClick={openAddForm}
+        >
           + Add Hotel
         </button>
       </nav>
@@ -398,16 +542,18 @@ function App() {
           </h1>
 
           <p>
-            Discover comfortable hotels, beautiful destinations
-            and unforgettable experiences.
+            Discover comfortable hotels, beautiful
+            destinations and unforgettable experiences.
           </p>
 
           <button
             className="hero-btn"
             onClick={() =>
-              document.getElementById("hotels")?.scrollIntoView({
-                behavior: "smooth",
-              })
+              document
+                .getElementById("hotels")
+                ?.scrollIntoView({
+                  behavior: "smooth",
+                })
             }
           >
             Explore Hotels →
@@ -424,7 +570,9 @@ function App() {
             type="text"
             placeholder="Search hotels by name..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) =>
+              setSearch(e.target.value)
+            }
           />
         </div>
 
@@ -434,7 +582,9 @@ function App() {
             min="0"
             placeholder="Min ₹"
             value={minPrice}
-            onChange={(e) => setMinPrice(e.target.value)}
+            onChange={(e) =>
+              setMinPrice(e.target.value)
+            }
           />
 
           <input
@@ -442,11 +592,16 @@ function App() {
             min="0"
             placeholder="Max ₹"
             value={maxPrice}
-            onChange={(e) => setMaxPrice(e.target.value)}
+            onChange={(e) =>
+              setMaxPrice(e.target.value)
+            }
           />
         </div>
 
-        <button className="clear-filter-btn" onClick={clearFilters}>
+        <button
+          className="clear-filter-btn"
+          onClick={clearFilters}
+        >
           Clear
         </button>
       </section>
@@ -455,9 +610,15 @@ function App() {
       <main className="hotel-container" id="hotels">
         <div className="section-heading">
           <div>
-            <span className="section-label">EXPLORE PLACES</span>
+            <span className="section-label">
+              EXPLORE PLACES
+            </span>
+
             <h2>Popular Hotels</h2>
-            <p>Find the right place for your next stay.</p>
+
+            <p>
+              Find the right place for your next stay.
+            </p>
           </div>
 
           <span className="hotel-count">
@@ -466,13 +627,22 @@ function App() {
         </div>
 
         {loading ? (
-          <p className="status-message">Loading hotels...</p>
+          <p className="status-message">
+            Loading hotels...
+          </p>
         ) : totalHotels === 0 ? (
           <div className="empty-state">
             <h3>No hotels found</h3>
-            <p>Try another search or change your price range.</p>
 
-            <button className="hero-btn" onClick={clearFilters}>
+            <p>
+              Try another search or change your
+              price range.
+            </p>
+
+            <button
+              className="hero-btn"
+              onClick={clearFilters}
+            >
               Clear Filters
             </button>
           </div>
@@ -480,14 +650,22 @@ function App() {
           <>
             <div className="hotel-grid">
               {currentHotels.map((hotel) => (
-                <article className="hotel-card" key={hotel.id}>
+                <article
+                  className="hotel-card"
+                  key={hotel.id}
+                >
                   <div
                     className="card-image-wrapper"
-                    onClick={() => setSelectedHotel(hotel)}
+                    onClick={() =>
+                      setSelectedHotel(hotel)
+                    }
                     role="button"
                     tabIndex={0}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
+                      if (
+                        e.key === "Enter" ||
+                        e.key === " "
+                      ) {
                         e.preventDefault();
                         setSelectedHotel(hotel);
                       }
@@ -498,6 +676,10 @@ function App() {
                     <img
                       src={getImageUrl(hotel.image)}
                       alt={hotel.title || "Hotel"}
+                      onError={(e) => {
+                        e.currentTarget.src =
+                          DEFAULT_IMAGE;
+                      }}
                     />
 
                     <span className="price-tag">
@@ -515,21 +697,27 @@ function App() {
                     <div className="card-actions">
                       <button
                         className="view-btn"
-                        onClick={() => setSelectedHotel(hotel)}
+                        onClick={() =>
+                          setSelectedHotel(hotel)
+                        }
                       >
                         View Details
                       </button>
 
                       <button
                         className="edit-btn"
-                        onClick={() => openEditForm(hotel)}
+                        onClick={() =>
+                          openEditForm(hotel)
+                        }
                       >
                         Edit
                       </button>
 
                       <button
                         className="delete-btn"
-                        onClick={() => handleDelete(hotel.id)}
+                        onClick={() =>
+                          handleDelete(hotel.id)
+                        }
                       >
                         Delete
                       </button>
@@ -558,9 +746,13 @@ function App() {
                     <button
                       key={page}
                       className={`page-number ${
-                        currentPage === page ? "active" : ""
+                        currentPage === page
+                          ? "active"
+                          : ""
                       }`}
-                      onClick={() => handlePageChange(page)}
+                      onClick={() =>
+                        handlePageChange(page)
+                      }
                     >
                       {page}
                     </button>
@@ -570,7 +762,9 @@ function App() {
                 <button
                   className="pagination-btn"
                   onClick={handleNextPage}
-                  disabled={currentPage === totalPages}
+                  disabled={
+                    currentPage === totalPages
+                  }
                 >
                   Next →
                 </button>
@@ -579,7 +773,8 @@ function App() {
 
             <p className="pagination-info">
               Showing {startIndex + 1}–
-              {Math.min(endIndex, totalHotels)} of {totalHotels} hotels
+              {Math.min(endIndex, totalHotels)} of{" "}
+              {totalHotels} hotels
             </p>
           </>
         )}
@@ -606,18 +801,28 @@ function App() {
               className="detail-image"
               src={getImageUrl(selectedHotel.image)}
               alt={selectedHotel.title || "Hotel"}
+              onError={(e) => {
+                e.currentTarget.src =
+                  DEFAULT_IMAGE;
+              }}
             />
 
             <h2>{selectedHotel.title}</h2>
-            <h3>₹{selectedHotel.price} / night</h3>
+
+            <h3>
+              ₹{selectedHotel.price} / night
+            </h3>
+
             <p>{selectedHotel.description}</p>
 
             <p>
-              <strong>Latitude:</strong> {selectedHotel.latitude}
+              <strong>Latitude:</strong>{" "}
+              {selectedHotel.latitude}
             </p>
 
             <p>
-              <strong>Longitude:</strong> {selectedHotel.longitude}
+              <strong>Longitude:</strong>{" "}
+              {selectedHotel.longitude}
             </p>
 
             <iframe
@@ -625,7 +830,10 @@ function App() {
               width="100%"
               height="250"
               loading="lazy"
-              style={{ border: 0, borderRadius: "10px" }}
+              style={{
+                border: 0,
+                borderRadius: "10px",
+              }}
               src={`https://maps.google.com/maps?q=${selectedHotel.latitude},${selectedHotel.longitude}&z=14&output=embed`}
             />
 
@@ -650,7 +858,11 @@ function App() {
             className="hotel-form-modal"
             onClick={(e) => e.stopPropagation()}
           >
-            <button className="close-btn" onClick={closeForm}>
+            <button
+              className="close-btn"
+              onClick={closeForm}
+              disabled={saving}
+            >
               ×
             </button>
 
@@ -658,7 +870,11 @@ function App() {
               HOTEL MANAGEMENT
             </span>
 
-            <h2>{editId ? "Edit Hotel" : "Add New Hotel"}</h2>
+            <h2>
+              {editId
+                ? "Edit Hotel"
+                : "Add New Hotel"}
+            </h2>
 
             <p className="form-subtitle">
               Enter the hotel information below.
@@ -685,7 +901,24 @@ function App() {
                 required
               />
 
-              <label>Upload Hotel Image</label>
+              {/* HOTEL IMAGE URL */}
+              <label>Hotel Image URL</label>
+
+              <input
+                type="url"
+                name="image"
+                placeholder="Paste hotel image URL"
+                value={form.image}
+                onChange={handleImageUrlChange}
+              />
+
+              <p className="form-subtitle">
+                Paste a direct image URL. You can also
+                upload an image below.
+              </p>
+
+              {/* IMAGE UPLOAD */}
+              <label>Or Upload Hotel Image</label>
 
               <input
                 type="file"
@@ -693,6 +926,7 @@ function App() {
                 onChange={handleImageChange}
               />
 
+              {/* IMAGE PREVIEW */}
               {(imagePreview || form.image) && (
                 <div className="image-preview-container">
                   <p>Image Preview</p>
@@ -705,13 +939,18 @@ function App() {
                     }
                     alt="Hotel preview"
                     className="image-preview"
+                    onError={(e) => {
+                      e.currentTarget.src =
+                        DEFAULT_IMAGE;
+                    }}
                   />
                 </div>
               )}
 
               <p className="form-subtitle">
-                Select an image from your computer. Maximum size: 5 MB.
-                {editId && " Leave empty to keep the existing image."}
+                Upload image maximum size: 5 MB.
+                {editId &&
+                  " Leave the image fields empty to keep the existing image."}
               </p>
 
               <div className="form-row">
@@ -722,6 +961,7 @@ function App() {
                     type="number"
                     step="any"
                     name="latitude"
+                    placeholder="Example: 13.0827"
                     value={form.latitude}
                     onChange={handleChange}
                     required
@@ -735,6 +975,7 @@ function App() {
                     type="number"
                     step="any"
                     name="longitude"
+                    placeholder="Example: 80.2707"
                     value={form.longitude}
                     onChange={handleChange}
                     required
@@ -786,10 +1027,13 @@ function App() {
         <h3>StayFinder</h3>
 
         <p>
-          Find your perfect stay. Make every journey memorable.
+          Find your perfect stay. Make every
+          journey memorable.
         </p>
 
-        <span>© 2026 StayFinder. All rights reserved.</span>
+        <span>
+          © 2026 StayFinder. All rights reserved.
+        </span>
       </footer>
     </div>
   );
