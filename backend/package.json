@@ -1,50 +1,16 @@
-router.get("/", async (req, res) => {
-  try {
-    const {
-      search = "",
-      minPrice,
-      maxPrice
-    } = req.query;
-
-    let conditions = [];
-    let values = [];
-
-    if (search) {
-      values.push(`%${search}%`);
-      conditions.push(`title ILIKE $${values.length}`);
-    }
-
-    if (minPrice !== undefined && minPrice !== "") {
-      values.push(Number(minPrice));
-      conditions.push(`price >= $${values.length}`);
-    }
-
-    if (maxPrice !== undefined && maxPrice !== "") {
-      values.push(Number(maxPrice));
-      conditions.push(`price <= $${values.length}`);
-    }
-
-    const where = conditions.length
-      ? `WHERE ${conditions.join(" AND ")}`
-      : "";
-
-    const result = await pool.query(
-      `SELECT * FROM hotels
-       ${where}
-       ORDER BY id DESC`,
-      values
-    );
-
-    res.json({
-      message: "Hotels fetched successfully",
-      hotels: result.rows,
-      total: result.rows.length
-    });
-
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({
-      message: "Failed to fetch hotels"
-    });
+{
+  "name": "stayfinder-backend",
+  "version": "1.0.0",
+  "description": "StayFinder Hotel API",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "multer": "^1.4.5-lts.1",
+    "pg": "^8.13.1"
   }
-});
+}
